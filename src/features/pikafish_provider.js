@@ -438,7 +438,7 @@ export function createPikafishProvider(options = {}) {
         window.removeEventListener("message", onMessage);
       }
       cb(new Error("ChessDB request timed out"));
-    }, 2500);
+    }, 4500);
 
     function processChessDbResponse(allText) {
       if (!active) return;
@@ -460,14 +460,36 @@ export function createPikafishProvider(options = {}) {
         const parts = item.split(",");
         const map = {};
         for (const p of parts) {
-          const [k, v] = p.split(":");
-          if (k && v !== undefined) map[k] = v;
+          const colonIdx = p.indexOf(":");
+          if (colonIdx > 0) {
+            const k = p.slice(0, colonIdx).trim();
+            const v = p.slice(colonIdx + 1).trim();
+            if (k && v !== undefined) map[k] = v;
+          }
         }
         if (map.move) {
+          const rawWin = parseFloat(map.winrate);
+          const rawDraw = parseFloat(map.drawrate);
+          const rawLoss = parseFloat(map.lossrate);
+          const hasWdl = !isNaN(rawWin) && !isNaN(rawDraw) && !isNaN(rawLoss);
+          const wdl = hasWdl
+            ? {
+                win: Math.round(rawWin * 10),
+                draw: Math.round(rawDraw * 10),
+                loss: Math.round(rawLoss * 10),
+              }
+            : null;
+          const effectiveWinrate = hasWdl
+            ? Math.round(rawWin + rawDraw * 0.5)
+            : !isNaN(rawWin)
+              ? Math.round(rawWin)
+              : 50;
+
           candidates.push({
             move: map.move,
             score: parseInt(map.score, 10) || 0,
-            winrate: parseFloat(map.winrate) || 50,
+            winrate: effectiveWinrate,
+            wdl,
             rank: parseInt(map.rank, 10) || 0,
             note: map.note || "",
           });
@@ -492,6 +514,7 @@ export function createPikafishProvider(options = {}) {
           toRow: moveCoord ? moveCoord.toRow : 0,
           score: cand.score,
           winrate: cand.winrate,
+          wdl: cand.wdl,
           isMate,
           delivermate: isMate && cand.score > 0,
           exact: true,
@@ -575,7 +598,7 @@ export function createPikafishProvider(options = {}) {
             }
             finalizeCloudResult(30);
           }
-        }, 900);
+        }, 1800);
       } else {
         finalizeCloudResult(30);
       }
@@ -594,6 +617,7 @@ export function createPikafishProvider(options = {}) {
           engineName: `Pikafish NNUE (Cloud D${depth} • ${formattedLines.length} biến)`,
           pikafishStatus: "cloud-nnue",
           score: topScore,
+          wdl: formattedLines[0]?.wdl || null,
           winrate: formattedLines[0]?.winrate ?? null,
           lines: formattedLines,
           threat: null,

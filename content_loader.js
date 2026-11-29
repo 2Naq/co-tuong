@@ -63,7 +63,7 @@
 
   injectBundle();
 
-  // Relay ChessDB Cloud API queries across Main world and Isolated Content Script (CORS-free via host_permissions)
+  // Relay ChessDB Cloud API queries from MAIN world -> MV3 Background Service Worker (100% CORS-free)
   window.addEventListener("message", async (event) => {
     if (
       event.source !== window ||
@@ -71,7 +71,50 @@
       event.data.type !== "ZIGA_CHESSDB_FETCH"
     )
       return;
-    const { id, url } = event.data;
+    const { id, url, timeoutMs } = event.data;
+
+    // Primary path: delegate to background.js Service Worker (bypasses zigavn.com CORS in MV3)
+    if (
+      typeof chrome !== "undefined" &&
+      chrome.runtime &&
+      typeof chrome.runtime.sendMessage === "function"
+    ) {
+      try {
+        chrome.runtime.sendMessage(
+          { type: "ZIGA_CHESSDB_FETCH_BG", url, timeoutMs },
+          (resp) => {
+            if (chrome.runtime.lastError || !resp) {
+              window.postMessage(
+                {
+                  type: "ZIGA_CHESSDB_RESPONSE",
+                  id,
+                  error:
+                    chrome.runtime.lastError?.message ||
+                    "Background service worker unavailable",
+                  success: false,
+                },
+                "*",
+              );
+              return;
+            }
+            window.postMessage(
+              {
+                type: "ZIGA_CHESSDB_RESPONSE",
+                id,
+                text: resp.text,
+                error: resp.error,
+                success: Boolean(resp.success),
+              },
+              "*",
+            );
+          },
+        );
+        return;
+      } catch (bgErr) {
+        // Fall through to direct fetch attempt below
+      }
+    }
+
     try {
       const response = await fetch(url);
       const text = await response.text();

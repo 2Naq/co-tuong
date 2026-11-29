@@ -2583,128 +2583,135 @@ import {
     const sideToAnalyze = myColor;
     const provider = getEngineProvider(activeProviderId);
 
-    cancelWorkerSearch = provider.analyzeAsync(
-      {
-        pieces,
-        side: sideToAnalyze,
-        maxDepth: effectiveMaxDepth,
-        timeMs: effectiveTimeMs,
-        multiPV: configuredMultiPV,
-        isCoUp,
-        isDeepThink,
-        // Chỉ cập nhật tiến độ Depth/NPS lên thanh trạng thái, KHÔNG thay đổi kế sách hay làm nhảy bàn cờ nhỏ lúc AI chưa tính xong!
-        onProgress: (partialRes) => {
+    const handleSearchComplete = (err, searchRes) => {
+      cancelWorkerSearch = null;
+      try {
+        if (err || !searchRes || searchRes.error) {
+          console.warn(
+            "[AN Mod] Background engine search error, retrying with emergency fallback:",
+            err,
+          );
           try {
-            if (lastAnalysisHash !== currentHash) return;
-            if (!partialRes || !cachedAnalysis) return;
-            cachedAnalysis = {
-              ...cachedAnalysis,
-              isSearching: true,
-              isDeepThink,
-              searchingDepth:
-                partialRes.depth || cachedAnalysis.searchingDepth || 0,
-              nps: partialRes.nps || cachedAnalysis.nps || 0,
-            };
-            if (mentorSetter) {
-              mentorSetter(cachedAnalysis, { preserveSelection: true });
-            }
-          } catch (e) {}
-        },
-      },
-      (err, searchRes) => {
-        cancelWorkerSearch = null;
-        try {
-          if (err || !searchRes || searchRes.error) {
-            console.warn(
-              "[AN Mod] Background engine search error, retrying with emergency fallback:",
-              err,
-            );
-            try {
-              const fbRes = engine.analyze({
-                pieces,
-                side: sideToAnalyze,
-                maxDepth: 5,
-                timeMs: 250,
-                multiPV: configuredMultiPV,
-              });
-              if (fbRes && !fbRes.error) {
-                const fbDeep = buildTacticalAnalysis(fbRes, gameData, pieces);
-                if (fbDeep) {
-                  fbDeep.isSearching = false;
-                  fbDeep.isQuickOnly = false;
-                  cachedAnalysis = fbDeep;
-                  updateMentorHudCardText(fbDeep);
-                  if (mentorSetter) {
-                    mentorSetter(fbDeep);
-                  }
-                  if (mentorPanelEl && mentorPanelEl.style.display !== "none") {
-                    renderMentorFloatingContent(fbDeep);
-                  }
+            const fbRes = engine.analyze({
+              pieces,
+              side: sideToAnalyze,
+              maxDepth: 5,
+              timeMs: 250,
+              multiPV: configuredMultiPV,
+            });
+            if (fbRes && !fbRes.error) {
+              const fbDeep = buildTacticalAnalysis(fbRes, gameData, pieces);
+              if (fbDeep) {
+                fbDeep.isSearching = false;
+                fbDeep.isQuickOnly = false;
+                cachedAnalysis = fbDeep;
+                updateMentorHudCardText(fbDeep);
+                if (mentorSetter) {
+                  mentorSetter(fbDeep);
+                }
+                if (mentorPanelEl && mentorPanelEl.style.display !== "none") {
+                  renderMentorFloatingContent(fbDeep);
                 }
               }
-            } catch (e) {}
-            return;
-          }
-
-          // Drop stale results if board state changed during search
-          if (lastAnalysisHash !== currentHash) return;
-
-          let deepAnalysis = buildTacticalAnalysis(searchRes, gameData, pieces);
-          if (
-            !deepAnalysis ||
-            !deepAnalysis.plans ||
-            deepAnalysis.plans.length === 0
-          ) {
-            try {
-              const fbRes = engine.analyze({
-                pieces,
-                side: sideToAnalyze,
-                maxDepth: 5,
-                timeMs: 250,
-                multiPV: configuredMultiPV,
-              });
-              if (fbRes && !fbRes.error) {
-                deepAnalysis = buildTacticalAnalysis(fbRes, gameData, pieces);
-              }
-            } catch (e) {}
-          }
-
-          if (!deepAnalysis) {
-            return;
-          }
-
-          deepAnalysis.isSearching = false;
-          deepAnalysis.isProgressive = false;
-          deepAnalysis.searchingDepth = 0;
-          deepAnalysis.isDeepThink = isDeepThink;
-          deepAnalysis.isQuickOnly = false;
-          cachedAnalysis = deepAnalysis;
-          ZigaMod.lastEngineAnalysis = deepAnalysis;
-          updateMentorHudCardText(deepAnalysis);
-
-          if (mentorSetter) {
-            mentorSetter(deepAnalysis, {
-              preserveSelection: false,
-            });
-          }
-          if (mentorPanelEl && mentorPanelEl.style.display !== "none") {
-            renderMentorFloatingContent(deepAnalysis);
-          }
-        } catch (cbErr) {
-          console.error(
-            "[AN Mod] Uncaught error in triggerDeepAnalysis callback:",
-            cbErr,
-          );
-        } finally {
-          if (cachedAnalysis && cachedAnalysis.isSearching) {
-            cachedAnalysis.isSearching = false;
-            if (mentorSetter) {
-              mentorSetter({ ...cachedAnalysis }, { preserveSelection: true });
             }
+          } catch (e) {}
+          return;
+        }
+
+        // Drop stale results if board state changed during search
+        if (lastAnalysisHash !== currentHash) return;
+
+        let deepAnalysis = buildTacticalAnalysis(searchRes, gameData, pieces);
+        if (
+          !deepAnalysis ||
+          !deepAnalysis.plans ||
+          deepAnalysis.plans.length === 0
+        ) {
+          try {
+            const fbRes = engine.analyze({
+              pieces,
+              side: sideToAnalyze,
+              maxDepth: 5,
+              timeMs: 250,
+              multiPV: configuredMultiPV,
+            });
+            if (fbRes && !fbRes.error) {
+              deepAnalysis = buildTacticalAnalysis(fbRes, gameData, pieces);
+            }
+          } catch (e) {}
+        }
+
+        if (!deepAnalysis) {
+          return;
+        }
+
+        deepAnalysis.isSearching = false;
+        deepAnalysis.isProgressive = false;
+        deepAnalysis.searchingDepth = 0;
+        deepAnalysis.isDeepThink = isDeepThink;
+        deepAnalysis.isQuickOnly = false;
+        cachedAnalysis = deepAnalysis;
+        ZigaMod.lastEngineAnalysis = deepAnalysis;
+        updateMentorHudCardText(deepAnalysis);
+
+        if (mentorSetter) {
+          mentorSetter(deepAnalysis, {
+            preserveSelection: false,
+          });
+        }
+        if (mentorPanelEl && mentorPanelEl.style.display !== "none") {
+          renderMentorFloatingContent(deepAnalysis);
+        }
+      } catch (cbErr) {
+        console.error(
+          "[AN Mod] Uncaught error in triggerDeepAnalysis callback:",
+          cbErr,
+        );
+      } finally {
+        if (cachedAnalysis && cachedAnalysis.isSearching) {
+          cachedAnalysis.isSearching = false;
+          if (mentorSetter) {
+            mentorSetter({ ...cachedAnalysis }, { preserveSelection: true });
           }
         }
-      },
-    );
+      }
+    };
+
+    try {
+      cancelWorkerSearch = provider.analyzeAsync(
+        {
+          pieces,
+          side: sideToAnalyze,
+          maxDepth: effectiveMaxDepth,
+          timeMs: effectiveTimeMs,
+          multiPV: configuredMultiPV,
+          isCoUp,
+          isDeepThink,
+          // Chỉ cập nhật tiến độ Depth/NPS lên thanh trạng thái, KHÔNG thay đổi kế sách hay làm nhảy bàn cờ nhỏ lúc AI chưa tính xong!
+          onProgress: (partialRes) => {
+            try {
+              if (lastAnalysisHash !== currentHash) return;
+              if (!partialRes || !cachedAnalysis) return;
+              cachedAnalysis = {
+                ...cachedAnalysis,
+                isSearching: true,
+                isDeepThink,
+                searchingDepth:
+                  partialRes.depth || cachedAnalysis.searchingDepth || 0,
+                nps: partialRes.nps || cachedAnalysis.nps || 0,
+              };
+              if (mentorSetter) {
+                mentorSetter(cachedAnalysis, { preserveSelection: true });
+              }
+            } catch (e) {}
+          },
+        },
+        handleSearchComplete,
+      );
+    } catch (syncErr) {
+      console.error("[AN Mod] Synchronous provider.analyzeAsync error:", syncErr);
+      handleSearchComplete(syncErr, null);
+    }
   }
 
   // Synchronous fallback (kept for external API compatibility)

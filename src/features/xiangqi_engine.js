@@ -1930,17 +1930,56 @@ export function createXiangqiWorker() {
     isWorkerFailed = true;
   }
 
+  function sanitizeWorkerInput(rawInput) {
+    if (!rawInput || typeof rawInput !== "object") return {};
+    const safePieces = Array.isArray(rawInput.pieces)
+      ? rawInput.pieces
+          .filter((p) => p && typeof p.col === "number" && typeof p.row === "number")
+          .map((p) => ({
+            col: p.col,
+            row: p.row,
+            type: p.type,
+            color: p.color,
+            ac: p.ac,
+            unopened: Boolean(p.unopened),
+          }))
+      : undefined;
+
+    return {
+      pieces: safePieces,
+      fen: typeof rawInput.fen === "string" ? rawInput.fen : undefined,
+      side: rawInput.side === 1 ? 1 : 0,
+      maxDepth: Number(rawInput.maxDepth) || 12,
+      timeMs: Number(rawInput.timeMs) || 800,
+      multiPV: Math.max(1, Math.min(8, Number(rawInput.multiPV) || 3)),
+      isCoUp: Boolean(rawInput.isCoUp),
+      isDeepThink: Boolean(rawInput.isDeepThink),
+      history: Array.isArray(rawInput.history)
+        ? rawInput.history.filter((h) => typeof h === "string" || typeof h === "number")
+        : undefined,
+    };
+  }
+
   function analyzeAsync(input, callback) {
     const currentId = ++requestId;
     activeCallback = callback;
+    const safeInput = sanitizeWorkerInput(input);
 
     if (!isWorkerFailed && worker) {
-      worker.postMessage({ id: currentId, type: "analyze", input });
-      return function cancel() {
-        if (requestId === currentId) {
-          activeCallback = null;
-        }
-      };
+      try {
+        worker.postMessage({ id: currentId, type: "analyze", input: safeInput });
+        return function cancel() {
+          if (requestId === currentId) {
+            activeCallback = null;
+          }
+        };
+      } catch (postErr) {
+        console.warn(
+          "[AN Mod] Worker postMessage failed, switching to local fallback:",
+          postErr,
+        );
+        isWorkerFailed = true;
+      }
     }
 
     // Fallback: non-blocking setTimeout with budget cap so UI stays responsive
@@ -1948,9 +1987,9 @@ export function createXiangqiWorker() {
       if (requestId !== currentId) return;
       try {
         const reducedInput = {
-          ...input,
-          timeMs: Math.min(input.timeMs || 250, 80),
-          maxDepth: Math.min(input.maxDepth || 4, 4),
+          ...safeInput,
+          timeMs: Math.min(safeInput.timeMs || 250, 120),
+          maxDepth: Math.min(safeInput.maxDepth || 5, 5),
         };
         const res = localEngine.analyze(reducedInput);
         if (typeof activeCallback === "function" && requestId === currentId) {
